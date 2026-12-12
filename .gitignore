@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.safetensors
+*.gguf
+*.png
+*.jpg
+generations.jsonl
+cuda-env/
+mamba-root/
+micromamba
+stable-diffusion.cpp/
+.venv*/
+.env
