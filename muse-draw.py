@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import os
 import subprocess
 import sys
@@ -36,6 +37,25 @@ LOG_PATH = IMAGE_DIR / "generations.jsonl"
 DEFAULT_NEGATIVE = "blurry, low quality, deformed, extra limbs, watermark, text"
 
 
+def safe_title(title: str) -> str:
+    """Make a title safe for a file name, keeping Japanese characters."""
+    cleaned = re.sub(r'[\\/:*?"<>|\s]+', "_", title.strip()).strip("._")
+    return cleaned or "無題"
+
+
+def archive_path(image_dir: Path, title: str, when: datetime) -> Path:
+    """<image_dir>/YYYY/MM/YYYYMMDD-HHMMSS_<title>.png, never overwriting."""
+    folder = image_dir / when.strftime("%Y") / when.strftime("%m")
+    folder.mkdir(parents=True, exist_ok=True)
+    base = f"{when.strftime('%Y%m%d-%H%M%S')}_{safe_title(title)}"
+    candidate = folder / f"{base}.png"
+    n = 2
+    while candidate.exists() or candidate.with_suffix(".json").exists():
+        candidate = folder / f"{base}-{n}.png"
+        n += 1
+    return candidate
+
+
 def gpu_memory_used_mib() -> int | None:
     try:
         out = subprocess.run(
@@ -55,7 +75,12 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=-1)
     parser.add_argument("--steps", type=int, default=25)
     parser.add_argument("--cfg", type=float, default=7.0)
-    parser.add_argument("--output", default=None)
+    parser.add_argument("--output", default=None,
+                        help="explicit output path (default: archive under "
+                             "<image_dir>/YYYY/MM/ with date and title)")
+    parser.add_argument("--title", default="無題", help="work title")
+    parser.add_argument("--instruction-ja", default="",
+                        help="original Japanese instruction, recorded in the sidecar JSON")
     args = parser.parse_args()
 
     if not SD_CLI.exists():
@@ -65,8 +90,15 @@ def main() -> int:
         print(f"model not found: {MODEL}", file=sys.stderr)
         return 2
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    output = Path(args.output) if args.output else IMAGE_DIR / f"draw-{stamp}.png"
+    generated_at = datetime.now()
+    if args.output:
+        output = Path(args.output)
+        if output.exists():
+            print(f"refusing to overwrite existing file: {output}", file=sys.stderr)
+            return 2
+        output.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        output = archive_path(IMAGE_DIR, args.title, generated_at)
 
     cmd = [
         str(SD_CLI),
@@ -112,8 +144,11 @@ def main() -> int:
     thread.join(timeout=2)
 
     record = {
-        "time": datetime.now().isoformat(timespec="seconds"),
+        "title": args.title,
+        "generated_at": generated_at.isoformat(timespec="seconds"),
+        "instruction_ja": args.instruction_ja,
         "prompt": args.prompt,
+        "model": MODEL.name,
         "negative": args.negative,
         "width": args.width,
         "height": args.height,
@@ -128,6 +163,12 @@ def main() -> int:
     }
     with LOG_PATH.open("a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    if record["success"]:
+        sidecar = output.with_suffix(".json")
+        with sidecar.open("x", encoding="utf-8") as f:
+            json.dump(record, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        record["sidecar"] = str(sidecar)
     if not record["success"]:
         print(proc.stdout[-2000:], file=sys.stderr)
         print(proc.stderr[-2000:], file=sys.stderr)

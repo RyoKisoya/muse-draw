@@ -12,9 +12,26 @@ python3 muse-draw.py "prompt" --negative "blurry" --width 1024 --height 1024 \
 ```
 
 Options: `--negative`, `--width`, `--height`, `--seed`, `--steps`, `--cfg`,
-`--output`. Images are saved as PNG; each run appends a JSON line (prompt,
-settings, seconds, GPU baseline/peak MiB, success) to `generations.jsonl`
-in the image directory.
+`--output`, `--title`, `--instruction-ja`.
+
+## Archiving
+
+Generated images are kept permanently under the image directory, organized
+by year and month:
+
+```
+/data/muse/images/2026/12/20261212-184045_新東京の夕暮れ.png
+/data/muse/images/2026/12/20261212-184045_新東京の夕暮れ.json
+```
+
+- File name combines generation date/time and work title (`--title`)
+- The original PNG is saved; existing files are never overwritten
+  (a numeric suffix is added on collision)
+- A sidecar JSON with the same base name records title, generation time,
+  the original Japanese instruction (`--instruction-ja`), English prompt,
+  negative prompt, model, seed, resolution, steps, CFG, and generation time
+- Each run also appends a JSON line to `generations.jsonl`
+- Past works are never deleted without the owner's instruction
 
 Prompts should be in English; SDXL understands English best.
 
